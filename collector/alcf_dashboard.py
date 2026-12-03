@@ -1007,6 +1007,10 @@ def main(argv=None):
         if client.rate_limited:
             print(f"  [iri] rate limited {client.rate_limited} times and retried; "
                   "is something else using your account at the same time?")
+        if any("HTTP 401" in error for _, errors, _ in parts.values() for error in errors):
+            # Globus also rejects a valid token once its high-assurance login has expired.
+            print("  [iri] the token was rejected: log out at https://app.globus.org/logout, "
+                  "run `alcf-tokens login iri`, then collect again")
         if token_error:
             # Show the failure, and keep the previous account and job data.
             parts.update({name: ({}, [token_error], False) for name in (IRI_ACCOUNT, IRI_JOBS)})
