@@ -119,8 +119,8 @@ PATH=/home/<you>/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 or keep it running in a terminal or tmux with
 `scripts/update_dashboard.sh --push --every 1800`. Cron has a minimal `PATH`
-and no SSH agent: make sure `python3`, `git`, `gh` and `alcf-tokens` are found
-and that `git push` to GitHub works without a prompt. A run is skipped while
+(the script adds `~/.local/bin`) and no SSH agent: make sure `python3`, `git`, `gh` and
+`alcf-tokens` are found and that `git push` to GitHub works without a prompt. A run is skipped while
 the previous one is still going.
 
 ### Choosing what to publish

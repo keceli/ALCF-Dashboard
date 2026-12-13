@@ -17,6 +17,9 @@
 #   scripts/update_dashboard.sh --push --every 1800
 set -euo pipefail
 
+# Cron's PATH is /usr/bin:/bin; gh, uv and alcf-tokens usually live in ~/.local/bin.
+export PATH="$HOME/.local/bin:$PATH"
+
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 snapshot=$repo/docs/data/dashboard.json
 branch=dashboard-data
