@@ -757,5 +757,23 @@ class SSHDetectionTests(unittest.TestCase):
         self.assertEqual(ad.detect_ssh_hosts(["crux"], run=fake_run), {"crux": "crux.alcf.anl.gov"})
 
 
+
+class SummarizeIRIErrorsTest(unittest.TestCase):
+    def test_rejected_token_becomes_instructions(self):
+        errors = ["whoami: GET /account/whoami: HTTP 401 Facility Specific authentication failed",
+                  "account/projects: GET /account/projects: HTTP 525 The SSL/TLS handshake failed"]
+        self.assertEqual(ad.summarize_iri_errors(errors), [ad.TOKEN_REJECTED])
+
+    def test_same_http_error_collapses(self):
+        errors = [f"{p}: GET /account/{p}: HTTP 525 The SSL/TLS handshake failed"
+                  for p in ("whoami", "capabilities", "projects")]
+        self.assertEqual(ad.summarize_iri_errors(errors),
+                         ["3 IRI calls failed with HTTP 525 The SSL/TLS handshake failed"])
+
+    def test_other_errors_unchanged(self):
+        errors = ["a: GET /a: HTTP 504 Gateway Time-out", "b: GET /b: timed out"]
+        self.assertEqual(ad.summarize_iri_errors(errors), errors)
+
+
 if __name__ == "__main__":
     unittest.main()

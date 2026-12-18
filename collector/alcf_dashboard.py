@@ -945,6 +945,25 @@ def build_parser():
     return p
 
 
+TOKEN_REJECTED = ("IRI token rejected (expired, or its Globus high-assurance login timed out): "
+                  "log out at https://app.globus.org/logout, run `alcf-tokens login iri`, "
+                  "then collect again")
+
+
+def summarize_iri_errors(errors):
+    """Shorten a source's IRI errors for the dashboard: a rejected token (HTTP 401)
+    becomes the steps to renew it, and calls that failed with the same HTTP error
+    (e.g. 525 while ALCF's API is down) become one line."""
+    codes = [m.group(1) if m else None
+             for m in (re.search(r": HTTP (\d{3}) ", e) for e in errors)]
+    if "401" in codes:
+        return [TOKEN_REJECTED]
+    if len(errors) > 1 and len(set(codes)) == 1 and codes[0]:
+        first = re.sub(r"^.*?: HTTP ", "HTTP ", errors[0])[:120]
+        return [f"{len(errors)} IRI calls failed with {first}"]
+    return errors
+
+
 def add_source(snap, name, records, errors, ok, **extra):
     """Record a source.  Its records are only added when it succeeded; otherwise
     :func:`merge_snapshots` keeps those of the previous snapshot."""
@@ -1007,10 +1026,10 @@ def main(argv=None):
         if client.rate_limited:
             print(f"  [iri] rate limited {client.rate_limited} times and retried; "
                   "is something else using your account at the same time?")
-        if any("HTTP 401" in error for _, errors, _ in parts.values() for error in errors):
-            # Globus also rejects a valid token once its high-assurance login has expired.
-            print("  [iri] the token was rejected: log out at https://app.globus.org/logout, "
-                  "run `alcf-tokens login iri`, then collect again")
+        parts = {name: (records, summarize_iri_errors(errors), ok)
+                 for name, (records, errors, ok) in parts.items()}
+        if any(TOKEN_REJECTED in errors for _, errors, _ in parts.values()):
+            print(f"  [iri] {TOKEN_REJECTED}")
         if token_error:
             # Show the failure, and keep the previous account and job data.
             parts.update({name: ({}, [token_error], False) for name in (IRI_ACCOUNT, IRI_JOBS)})
