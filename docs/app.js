@@ -466,7 +466,11 @@
 
   function renderQuotas(data) {
     var rows = quotaRows(data);
-    rows.sort(function (a, b) { return (pct(b.used, b.quota) || 0) - (pct(a.used, a.quota) || 0); });
+    // Home directories first, then by name and filesystem.
+    rows.sort(function (a, b) {
+      return (a.kind === "user" ? 0 : 1) - (b.kind === "user" ? 0 : 1) ||
+        String(a.name).localeCompare(String(b.name)) || String(a.fs).localeCompare(String(b.fs));
+    });
     table($("quotas"), [
       { title: "Name", render: function (r) { return r.name; } },
       { title: "Type", render: function (r) { return r.kind || "–"; } },
