@@ -35,6 +35,9 @@ import urllib.request
 SCHEMA_VERSION = 1
 DEFAULT_IRI_URL = "https://api.alcf.anl.gov/api/v2"
 DEFAULT_MACHINES = ("aurora", "polaris", "sophia", "crux")
+# Machines that mount another machine's /home and Lustre filesystems, so their
+# storage quotas are that machine's: they are read from one of them only.
+SHARED_STORAGE = {"sophia": "polaris", "crux": "polaris"}
 DEFAULT_OUTPUT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), os.pardir, "docs", "data", "dashboard.json"
 )
@@ -509,10 +512,12 @@ id -un
 echo "@@SECTION jobs"
 ids=$(qselect -u "$(id -un)" 2>/dev/null | tr '\n' ' ')
 if [ -n "$ids" ]; then TZ=UTC qstat -f -F json $ids 2>/dev/null; else echo '{"Jobs":{}}'; fi
+if [ "${QUOTAS:-1}" = 1 ]; then
 echo "@@SECTION myquota"
 command -v myquota >/dev/null 2>&1 && myquota 2>&1
 echo "@@SECTION myprojectquotas"
 command -v myprojectquotas >/dev/null 2>&1 && myprojectquotas 2>&1
+fi
 echo "@@SECTION environments"
 for f in "$HOME"/.alcf-dashboard/envs/*.json; do
   [ -e "$f" ] || continue
@@ -643,10 +648,20 @@ def parse_quota_table(text, machine):
     return rows
 
 
-def dedupe_quotas(rows):
+def storage_of(machine):
+    """The machine whose filesystems ``machine`` mounts (itself if none)."""
+    machine = str(machine or "").lower()
+    return SHARED_STORAGE.get(machine, machine)
+
+
+def dedupe_quotas(rows, machines=()):
+    """Keep the first row per quota: machines that share filesystems report the
+    same quotas.  Tags each row with ``systems``, the machines that use it."""
     seen, out = set(), []
     for row in rows:
-        key = (row["name"], row["type"], row["filesystem"], row["pool"])
+        storage = storage_of(row.get("machine"))
+        row["systems"] = [m for m in machines if storage_of(m) == storage] or [storage]
+        key = (storage, row.get("name"), row.get("type"), row.get("filesystem"), row.get("pool"))
         if key not in seen:
             seen.add(key)
             out.append(row)
@@ -686,13 +701,14 @@ def dedupe_environments(envs):
     return out
 
 
-def collect_ssh(machine, host, ssh_command="ssh", timeout=120, run=subprocess.run):
-    """Run :data:`SSH_SCRIPT` on ``host`` and parse jobs, quotas and environments."""
+def collect_ssh(machine, host, ssh_command="ssh", timeout=120, run=subprocess.run, quotas=True):
+    """Run :data:`SSH_SCRIPT` on ``host`` and parse jobs, quotas (unless ``quotas``
+    is false) and environments."""
     cmd = shlex.split(ssh_command) + [
         "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", host, "bash", "-l", "-s",
     ]
     try:
-        proc = run(cmd, input=SSH_SCRIPT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        proc = run(cmd, input=SSH_SCRIPT if quotas else "QUOTAS=0\n" + SSH_SCRIPT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                    universal_newlines=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"ssh {host}: {exc}") from None
@@ -991,6 +1007,7 @@ def main(argv=None):
     snap["user"] = args.user
 
     if not args.no_ssh:
+        quotas_read = set()  # storage (see SHARED_STORAGE) whose quotas were read
         for machine in machines:
             host = hosts.get(machine, f"{machine}.alcf.anl.gov")
             if args.ssh_user and "@" not in host:
@@ -998,7 +1015,8 @@ def main(argv=None):
             name = f"ssh:{machine}"
             print(f"[ssh] {machine} ({host})")
             try:
-                data = collect_ssh(machine, host, args.ssh_command, args.ssh_timeout)
+                data = collect_ssh(machine, host, args.ssh_command, args.ssh_timeout,
+                                   quotas=storage_of(machine) not in quotas_read)
             except RuntimeError as exc:
                 print(f"  [ssh] {exc}")
                 add_source(snap, name, {}, [str(exc)], False)
@@ -1009,6 +1027,8 @@ def main(argv=None):
                                     "environments": data["environments"]},
                        data["errors"], not data["errors"])
             snap["user"] = snap["user"] or data["user"]
+            if data["quotas"]:
+                quotas_read.add(storage_of(machine))
 
     # The IRI API lists jobs by login name; without SSH (e.g. in CI) it comes
     # from the previous snapshot.
@@ -1038,6 +1058,7 @@ def main(argv=None):
 
     snap = merge_snapshots(snap, previous)
     snap["environments"] = dedupe_environments(snap["environments"])
+    snap["quotas"] = dedupe_quotas(snap["quotas"], machines)
 
     # Publish only what the config allows.  Without one (in CI), publish only
     # what the previous snapshot already showed.

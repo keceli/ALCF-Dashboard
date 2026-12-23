@@ -128,6 +128,7 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 #environments.cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .card.env .detail { margin-top: .3rem; white-space: normal; }
 .card.env .vers { font-variant-numeric: tabular-nums; }
+.card.env .ver { display: flex; justify-content: space-between; gap: 1rem; }
 .card.env .path code { word-break: break-all; font-size: .8rem; }
 
 .machine { white-space: nowrap; }

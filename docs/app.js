@@ -196,14 +196,16 @@
   // Quotas from SSH plus storage allocations reported by the IRI API.
   function quotaRows(data) {
     var rows = (data.quotas || []).map(function (q) {
-      return { where: q.machine, machine: q.machine, name: q.name, kind: q.scope || q.type,
-        fs: q.pool ? q.filesystem + " (" + q.pool + ")" : q.filesystem,
+      // /home differs between Aurora and the machines that share Polaris's filesystems.
+      var fs = q.filesystem === "/home" ? "/home (" + (q.systems || [q.machine]).map(cap).join(", ") + ")"
+        : q.filesystem;
+      return { name: q.name, kind: q.scope || q.type, fs: q.pool ? fs + " (" + q.pool + ")" : fs,
         used: q.used_bytes, quota: q.quota_bytes, unit: "bytes", grace: q.grace, source: q.source };
     });
     (data.projects || []).forEach(function (p) {
       (p.allocations || []).forEach(function (a) {
         if (a.unit !== "bytes" && a.unit !== "inodes") return;
-        rows.push({ where: "IRI", name: p.name, kind: "project", fs: a.capability, used: a.usage,
+        rows.push({ name: p.name, kind: "project", fs: a.capability, used: a.usage,
           quota: a.allocation, unit: a.unit, grace: null, source: p.source });
       });
     });
@@ -284,7 +286,7 @@
       over.length ? { label: "Over quota", value: over.length,
         detail: over.slice(0, 2).join(", ") + (over.length > 2 ? ", …" : "") } : null,
       fullest ? { label: "Fullest quota", value: Math.round(fullest.p) + "%",
-        detail: fullest.r.name + " on " + fullest.r.fs + " (" + fullest.r.where + ")" } : null
+        detail: fullest.r.name + " on " + fullest.r.fs } : null
     ];
     var el = clear($("summary"));
     cards.forEach(function (c) {
@@ -348,9 +350,11 @@
       var versions = e.versions || {};
       var order = ["torch", "numpy", "python", "chemgraph", "iqc", "mace-torch", "tblite", "pyscf"];
       var seen = {};
-      var verParts = order.filter(function (k) { return versions[k]; })
-        .map(function (k) { seen[k] = 1; return k + " " + versions[k]; });
-      Object.keys(versions).forEach(function (k) { if (!seen[k]) verParts.push(k + " " + versions[k]); });
+      var names = order.filter(function (k) { seen[k] = 1; return versions[k]; })
+        .concat(Object.keys(versions).filter(function (k) { return !seen[k]; }));
+      var verRows = names.map(function (k) {
+        return h("div", { "class": "ver" }, h("span", { text: k }), h("span", { text: versions[k] }));
+      });
       var git = e.git || {};
       var gitParts = Object.keys(git).filter(function (k) { return git[k]; })
         .map(function (k) { return k + " " + git[k]; });
@@ -367,7 +371,7 @@
         e.path ? h("div", { "class": "detail path" }, h("code", { text: e.path })) : null,
         e.backend ? h("div", { "class": "detail", text: "backend: " + e.backend +
           (e.manager ? " · " + e.manager : "") }) : null,
-        verParts.length ? h("div", { "class": "detail vers", text: verParts.join(" · ") }) : null,
+        verRows.length ? h("div", { "class": "detail vers" }, verRows) : null,
         gitParts.length ? h("div", { "class": "detail", text: "git: " + gitParts.join(" · ") }) : null,
         pytest ? h("div", { "class": "detail muted", text: pytest }) : null,
         au.pending ? h("div", { "class": "detail", text: "next release " + au.pending.release + ": " +
@@ -454,7 +458,7 @@
         { title: "Your usage", num: true, render: function (a) { return fmtAmount(a.user_usage, a.unit); } }
       ], rows, "No allocations.");
       el.appendChild(h("div", { "class": "project" },
-        h("h3", { text: p.name + (p.id && p.id !== p.name ? " (" + p.id + ")" : "") }),
+        h("h3", { text: p.name || p.id }),
         p.description ? h("p", { "class": "desc", text: p.description }) : null,
         h("div", { "class": "table-wrap" }, t)));
     });
@@ -464,7 +468,6 @@
     var rows = quotaRows(data);
     rows.sort(function (a, b) { return (pct(b.used, b.quota) || 0) - (pct(a.used, a.quota) || 0); });
     table($("quotas"), [
-      { title: "Machine", render: function (r) { return r.machine ? machineLabel(r.machine) : r.where || "–"; } },
       { title: "Name", render: function (r) { return r.name; } },
       { title: "Type", render: function (r) { return r.kind || "–"; } },
       { title: "Filesystem", render: function (r) { return r.fs || "–"; } },
@@ -472,8 +475,7 @@
       { title: "Quota", num: true, render: function (r) { return r.quota ? fmtAmount(r.quota, r.unit) : "none"; } },
       { title: "", render: function (r) { return bar(r.used, r.quota); } },
       { title: "%", num: true, render: function (r) { return fmtPct(pct(r.used, r.quota)); } },
-      { title: "Grace", render: function (r) { return r.grace || ""; } },
-      { title: "Source", render: function (r) { return r.source; } }
+      { title: "Grace", render: function (r) { return r.grace || ""; } }
     ], rows, "No quota data.");
   }
 

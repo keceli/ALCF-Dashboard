@@ -226,6 +226,15 @@ class SSHParsingTests(unittest.TestCase):
         self.assertIn("BatchMode=yes", cmd)
         self.assertEqual(cmd[-4:], ["aurora.alcf.anl.gov", "bash", "-l", "-s"])
         self.assertEqual(kwargs["input"], ad.SSH_SCRIPT)
+        ad.collect_ssh("aurora", "aurora.alcf.anl.gov", run=fake_run, quotas=False)
+        self.assertTrue(calls[1][1]["input"].startswith("QUOTAS=0\n"))
+
+    def test_dedupe_quotas_across_shared_storage(self):
+        row = {"name": "P", "type": "Project", "filesystem": "/lus/grand", "pool": None}
+        rows = [dict(row, machine="sophia"), dict(row, machine="polaris"), dict(row, machine="aurora")]
+        out = ad.dedupe_quotas(rows, ad.DEFAULT_MACHINES)
+        self.assertEqual([(r["machine"], r["systems"]) for r in out],
+                         [("sophia", ["polaris", "sophia", "crux"]), ("aurora", ["aurora"])])
 
     def test_collect_ssh_failure(self):
         def fake_run(cmd, **kwargs):
@@ -687,7 +696,7 @@ class ConfigTests(unittest.TestCase):
         """Run the collector over (fake) SSH; return the hosts it connected to and the config."""
         calls = []
 
-        def fake_collect(machine, host, *rest):
+        def fake_collect(machine, host, *rest, **kwargs):
             calls.append(host)
             raise RuntimeError("offline")
 
