@@ -240,6 +240,8 @@
         return k + " (" + fmtAgo(sources[k].collected_at) + ")";
       }).join(", ") + ".");
     }
+    var login = loginReminder(data);
+    if (!isSample && login && login.banner) notes.unshift(login.banner);
     var banner = $("banner");
     banner.hidden = !notes.length;
     banner.textContent = notes.join(" ");
@@ -252,6 +254,24 @@
     renderProjects(data);
     renderQuotas(data);
     renderSources(data);
+  }
+
+  // When the IRI token stops working: ALCF rejects it once the Globus login
+  // behind it is iri_login.days old.
+  function loginReminder(data) {
+    var login = data.iri_login;
+    var expires = login && parseTime(login.expires);
+    if (!expires) return null;
+    var hours = (expires - Date.now()) / 36e5;
+    var renew = "log out at app.globus.org/logout, then run `alcf-tokens login iri`";
+    var level = hours <= 0 ? "bad" : hours <= 48 ? "warn" : null;
+    return {
+      level: level,
+      value: hours <= 0 ? "expired" : hours < 48 ? Math.ceil(hours) + " h left" : Math.floor(hours / 24) + " days left",
+      detail: (hours <= 0 ? "expired " : "log in again by ") + fmtTime(login.expires),
+      banner: level ? "IRI login " + (hours <= 0 ? "expired " + fmtAgo(login.expires) :
+        "expires " + fmtTime(login.expires)) + ": " + renew + "." : null
+    };
   }
 
   function renderSummary(data) {
@@ -288,10 +308,12 @@
       fullest ? { label: "Fullest quota", value: Math.round(fullest.p) + "%",
         detail: fullest.r.name + " on " + fullest.r.fs } : null
     ];
+    var login = loginReminder(data);
+    if (login) cards.push({ label: "IRI login", value: login.value, detail: login.detail, level: login.level });
     var el = clear($("summary"));
     cards.forEach(function (c) {
       if (!c) return;
-      el.appendChild(h("div", { "class": "card" },
+      el.appendChild(h("div", { "class": "card" + (c.level ? " " + c.level : "") },
         h("div", { "class": "label", text: c.label }),
         h("div", { "class": "value", text: String(c.value) }),
         h("div", { "class": "detail", text: c.detail })));

@@ -760,6 +760,8 @@ def merge_snapshots(new, old):
         sources[name] = info
     merged["sources"] = sources
     merged["user"] = new.get("user") or old.get("user")
+    if new.get("iri_login") or old.get("iri_login"):
+        merged["iri_login"] = new.get("iri_login") or old.get("iri_login")
     return merged
 
 
@@ -783,6 +785,44 @@ def get_token(args):
     # The last line of an error message or traceback is the telling one.
     lines = (proc.stderr or proc.stdout).strip().splitlines()
     return None, "token command failed: " + (lines[-1].strip() if lines else f"exit status {proc.returncode}")
+
+
+# ALCF's IRI API rejects a token once the Globus login behind it is older than
+# this (its high-assurance policy; observed 7 days, although the ALCF docs give
+# 30 days for the inference service).
+IRI_LOGIN_DAYS = 7
+
+# Run with alcf-tokens' own Python: prints when the user last logged in to Globus,
+# as epoch seconds, from Globus Auth's userinfo (no token is printed).
+LAST_LOGIN_CODE = """
+import globus_sdk
+from alcf_tokens.auth import build_user_app
+data = build_user_app().token_storage.token_storage.get_token_data("auth.globus.org")
+auth = globus_sdk.AuthClient(authorizer=globus_sdk.AccessTokenAuthorizer(data.access_token))
+print(auth.userinfo()["last_authentication"])
+"""
+
+
+def iri_login(alcf_tokens=None, run=subprocess.run, now=None):
+    """When the user last logged in with ``alcf-tokens`` and when the IRI API will
+    start rejecting the token (``IRI_LOGIN_DAYS`` later), or None if unknown."""
+    path = alcf_tokens or shutil.which("alcf-tokens")
+    try:
+        with open(path) as fh:
+            shebang = fh.readline()
+    except (OSError, TypeError):
+        return None
+    if not shebang.startswith("#!"):
+        return None
+    try:
+        proc = run(shlex.split(shebang[2:]) + ["-c", LAST_LOGIN_CODE], stdout=subprocess.PIPE,
+                   stderr=subprocess.PIPE, universal_newlines=True, timeout=60)
+        last = _dt.datetime.fromtimestamp(int(proc.stdout.strip().splitlines()[-1]), _dt.timezone.utc)
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return None
+    fmt = lambda t: t.replace(microsecond=0).isoformat()  # noqa: E731
+    return {"logged_in": fmt(last), "expires": fmt(last + _dt.timedelta(days=IRI_LOGIN_DAYS)),
+            "days": IRI_LOGIN_DAYS}
 
 
 def read_snapshot(path):
@@ -1041,6 +1081,8 @@ def main(argv=None):
         if not token:
             print(f"  [iri] no access token (set {args.token_env} or install alcf-tokens): "
                   "collecting the public system status only")
+        if token and not os.environ.get(args.token_env, "").strip():
+            snap["iri_login"] = iri_login() or (previous or {}).get("iri_login")
         client = IRIClient(args.iri_url, token)
         parts = collect_iri(client, machines, username=snap["user"])
         if client.rate_limited:

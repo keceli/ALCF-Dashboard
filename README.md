@@ -58,7 +58,8 @@ export ALCF_IRI_TOKEN=$(alcf-tokens get-token iri)
 
 If `ALCF_IRI_TOKEN` is not set but `alcf-tokens` is on your `PATH`, the
 collector calls `alcf-tokens get-token iri` itself, which also renews the token
-(run `alcf-tokens login iri` again after 7 days); `--token-command` overrides
+(run `alcf-tokens login iri` again after 7 days: the dashboard's "IRI login" card
+counts down from your last Globus login and warns two days ahead); `--token-command` overrides
 this, e.g. `--token-command "uvx alcf-tokens get-token iri"`. If the command
 fails, the dashboard says so and keeps the previous project and job data.
 Without a token only the public system status is collected. The API base URL

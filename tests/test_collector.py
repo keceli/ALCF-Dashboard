@@ -784,5 +784,27 @@ class SummarizeIRIErrorsTest(unittest.TestCase):
         self.assertEqual(ad.summarize_iri_errors(errors), errors)
 
 
+
+class IRILoginTest(unittest.TestCase):
+    def test_iri_login(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "alcf-tokens")
+            with open(path, "w") as fh:
+                fh.write("#!/opt/tools/alcf-tokens/bin/python\n")
+            calls = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, "1798449387\n", "")
+
+            login = ad.iri_login(path, run=fake_run)
+            self.assertEqual(calls[0][:2], ["/opt/tools/alcf-tokens/bin/python", "-c"])
+            self.assertEqual(login, {"logged_in": "2026-12-28T09:16:27+00:00",
+                                     "expires": "2027-01-04T09:16:27+00:00", "days": 7})
+            failed = ad.iri_login(path, run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "error"))
+            self.assertIsNone(failed)
+        self.assertIsNone(ad.iri_login(os.path.join(tmp, "missing")))
+
+
 if __name__ == "__main__":
     unittest.main()

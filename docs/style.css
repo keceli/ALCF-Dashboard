@@ -151,3 +151,9 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .card.machine-crux { border-top: 4px solid var(--crux); }
 footer { padding: 1rem 1.5rem 2rem; color: var(--muted); text-align: center; font-size: .85rem; }
 a { color: var(--accent); }
+
+/* Summary cards that need attention (e.g. the IRI login is about to expire). */
+#summary .card.warn { border-left: 4px solid var(--warn); }
+#summary .card.warn .value { color: var(--warn); }
+#summary .card.bad { border-left: 4px solid var(--bad); }
+#summary .card.bad .value { color: var(--bad); }
